@@ -8,7 +8,7 @@ Live: https://help-me-survive-this.vercel.app
 ## How it works
 
 - **Frontend (this repo):** React 19 + Vite, deployed on Vercel.
-- **Backend:** [ampbreaker](https://github.com/recklessradiance/ampbreaker), a Spring Boot REST service that asks Claude for the guide.
+- **Backend:** [ampbreaker](https://github.com/recklessradiance/ampbreaker), a Spring Boot REST service that asks a free-tier AI provider for the guide.
 - The request to the backend starts as soon as you press RUN, while the status log types out, so a sleeping
   backend has time to wake up. If there is no answer within 60 seconds, or the backend returns an error, the
   app shows a built-in offline guide instead, so the page always gives you something.
