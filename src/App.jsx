@@ -248,56 +248,75 @@ function App() {
     return guidesByLanguage[mode] || guidesByLanguage.English;
   };
 
+  // How long to wait for the backend before using the offline guide.
+  // The free Render instance can take close to a minute to wake up, so the
+  // request starts with the first status line and runs while the log types.
+  const BACKEND_TIMEOUT_MS = 60000;
+
+  const apiEndpoint = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+    ? "http://localhost:8080/api/survival/generate"
+    : "https://ampbreaker.onrender.com/api/survival/generate";
+
+  const fetchGuide = async (activeScenario, activeLocation, activeInventory, mode) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), BACKEND_TIMEOUT_MS);
+    try {
+      const response = await fetch(apiEndpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Language": mode
+        },
+        body: JSON.stringify({
+          scenario: activeScenario,
+          location: activeLocation,
+          inventory: activeInventory
+        }),
+        signal: controller.signal
+      });
+      if (!response.ok) {
+        throw new Error(`Central core returned status ${response.status}`);
+      }
+      return { data: await response.json() };
+    } catch (err) {
+      const message = err.name === "AbortError"
+        ? `No answer within ${BACKEND_TIMEOUT_MS / 1000} seconds`
+        : err.message;
+      return { error: message };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   const runSimulation = async () => {
     setLoading(true);
     setGuide(null);
     const activeScenario = scenario;
-    const inventoryStr = inventory.join(", ");
-    
-    const lines = getStatusLines(languageMode);
-    
-    await typeStatus(lines[0]);
-    await typeStatus(lines[1]);
-    await typeStatus(lines[2]);
-    await typeStatus(lines[3]);
-    await typeStatus(lines[4]);
-    await typeStatus(lines[5]);
-    
+    const activeLocation = location;
+    const activeInventory = [...inventory];
+    const mode = languageMode;
+
+    const lines = getStatusLines(mode);
+
+    // Start the request now so a sleeping backend wakes up while the log types.
+    const guideRequest = fetchGuide(activeScenario, activeLocation, activeInventory, mode);
+
     try {
-      let data;
-      const providerHeader = "cloud";
+      for (let i = 0; i < 6; i++) {
+        await typeStatus(lines[i]);
+      }
+
       updateStatus("Directing payload telemetry to central core processor...", "system");
+      const result = await guideRequest;
 
-      const apiEndpoint = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
-        ? "http://localhost:8080/api/survival/generate"
-        : "https://ampbreaker.onrender.com/api/survival/generate";
-
-      try {
-        const response = await fetch(apiEndpoint, {
-          method: "POST",
-          headers: { 
-            "Content-Type": "application/json",
-            "X-Provider": providerHeader,
-            "X-Language": languageMode
-          },
-          body: JSON.stringify({
-            scenario: activeScenario,
-            location: location,
-            inventory: inventory
-          })
-        });
-
-        if (!response.ok) {
-          throw new Error(`Central core returned status ${response.status}`);
-        }
-
-        data = await response.json();
+      let data;
+      if (result.data) {
+        data = result.data;
         updateStatus("Successfully retrieved core guidance response.", "system");
-
-      } catch (backendError) {
-        updateStatus(`Central core link failure: ${backendError.message}. Engaging browser-side offline doomsday fallback...`, "system");
+      } else {
+        updateStatus(`Central core link failure: ${result.error}. Engaging browser-side offline doomsday fallback...`, "system");
         await sleep(1500);
-        data = buildClientMockGuide(activeScenario, location, inventory, languageMode);
+        data = buildClientMockGuide(activeScenario, activeLocation, activeInventory, mode);
       }
 
       await typeStatus(lines[6]);
@@ -312,7 +331,7 @@ function App() {
 
 
   const logErrorDiagnostics = (message) => {
-    updateStatus(`!!! SYSTEM ALERT: CRITICAL CORE FAILURE !!!\n${message}\n[TIPS] Verify Gemini API Key configuration.`, "error");
+    updateStatus(`!!! SYSTEM ALERT: CRITICAL CORE FAILURE !!!\n${message}\n[TIPS] The survival core may be waking up. Try RUN again in a minute.`, "error");
   };
 
   const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -329,7 +348,7 @@ function App() {
         title={minimized ? "Click to restore window" : ""}
       >
         <div className="controls">
-          <button className="close" onClick={handleClose} title="Reset Terminal" aria-label="Reset Terminal"></button>
+          <button className="close" onClick={handleClose} title="Close and go to portfolio" aria-label="Close and go to portfolio"></button>
           <button className="minimize" onClick={handleMinimize} title="Minimize Terminal" aria-label="Minimize Terminal"></button>
           <button className="maximize" onClick={handleMaximize} title="Maximize Terminal" aria-label="Maximize/Restore Terminal"></button>
         </div>
@@ -427,7 +446,7 @@ function App() {
 
           <button 
             className="action-btn"
-            disabled={loading || !scenario.trim() || inventory.length === 0}
+            disabled={loading || !scenario.trim()}
             onClick={runSimulation}
             aria-label="Run doom survival simulation"
           >
